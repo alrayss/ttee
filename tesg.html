@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>LAV7 LITE</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+    <style>
+        /* --- 1. أساسيات خفيفة جداً --- */
+        * { box-sizing: border-box; touch-action: manipulation; }
+        body { 
+            margin: 0; padding: 0; 
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #000000; color: #ffffff;
+            height: 100vh; display: flex; flex-direction: column;
+        }
+
+        /* --- 2. الهيدر --- */
+        header {
+            background: #1a1a1a; border-bottom: 1px solid #333;
+            padding: 10px; display: flex; justify-content: space-between; align-items: center;
+            height: 50px; flex-shrink: 0;
+        }
+        .logo { color: #D4AF37; font-weight: bold; font-size: 18px; letter-spacing: 2px; }
+        .btn-logout { background: #330000; color: #ff9999; border: 1px solid #550000; padding: 5px 15px; }
+
+        /* --- 3. التصميم الرئيسي (Grid) --- */
+        #main-layout { display: flex; height: calc(100vh - 50px); overflow: hidden; }
+        
+        /* قائمة المنتجات */
+        #products-area { flex: 2; padding: 10px; overflow-y: auto; }
+        .categories { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #222; }
+        .cat-btn { 
+            padding: 10px 20px; background: #222; color: #888; border: 1px solid #333; 
+            border-radius: 4px; white-space: nowrap; font-size: 14px;
+        }
+        .cat-btn.active { background: #D4AF37; color: #000; font-weight: bold; border-color: #D4AF37; }
+
+        .products-grid { 
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; 
+        }
+        .product-card {
+            background: #111; border: 1px solid #333; padding: 10px; 
+            text-align: center; border-radius: 4px; height: 100px;
+            display: flex; flex-direction: column; justify-content: center;
+            cursor: pointer; position: relative;
+        }
+        .product-card:active { background: #222; transform: scale(0.98); }
+        .p-name { font-size: 13px; margin-bottom: 5px; line-height: 1.2; }
+        .p-price { color: #D4AF37; font-weight: bold; font-size: 14px; }
+
+        /* السلة */
+        #cart-area { 
+            flex: 1; background: #0a0a0a; border-right: 1px solid #222; 
+            display: flex; flex-direction: column; min-width: 250px;
+        }
+        .cart-items { flex: 1; overflow-y: auto; padding: 10px; }
+        .cart-row { 
+            display: flex; justify-content: space-between; align-items: center; 
+            background: #161616; margin-bottom: 5px; padding: 8px; border-radius: 4px;
+        }
+        .qty-ctrl { display: flex; align-items: center; gap: 8px; }
+        .btn-qty { 
+            width: 30px; height: 30px; background: #333; border: none; color: #fff; 
+            font-size: 18px; border-radius: 4px; 
+        }
+        
+        .cart-footer { background: #1a1a1a; padding: 15px; border-top: 1px solid #333; }
+        .total-row { display: flex; justify-content: space-between; font-size: 20px; font-weight: bold; margin-bottom: 10px; }
+        .btn-pay { 
+            width: 100%; padding: 15px; background: #D4AF37; color: #000; border: none; 
+            font-size: 18px; font-weight: bold; border-radius: 4px; 
+        }
+        .btn-pay:disabled { background: #444; color: #888; }
+
+        /* --- 4. شاشة الدخول --- */
+        #login-screen { 
+            position: fixed; inset: 0; background: #000; z-index: 1000; 
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+        }
+        .login-box { width: 300px; padding: 20px; border: 1px solid #333; background: #111; text-align: center; }
+        .input-login { width: 100%; padding: 12px; margin-bottom: 10px; background: #222; border: 1px solid #444; color: #fff; }
+        .btn-login { width: 100%; padding: 12px; background: #D4AF37; border: none; font-weight: bold; }
+
+        /* --- 5. الطباعة (58mm) --- */
+        #receipt { display: none; }
+        @media print {
+            body * { visibility: hidden; }
+            #receipt, #receipt * { visibility: visible; }
+            #receipt { 
+                display: block; position: absolute; left: 0; top: 0; width: 58mm; 
+                background: #fff; color: #000; font-family: monospace; padding: 2mm; font-size: 12px;
+            }
+            .rec-row { display: flex; justify-content: space-between; margin-bottom: 3px; }
+            .rec-line { border-bottom: 1px dashed #000; margin: 5px 0; }
+            .rec-center { text-align: center; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen">
+        <div class="login-box">
+            <h1 class="logo" style="margin-bottom: 20px; font-size: 24px;">LAV7 LITE</h1>
+            <input type="email" id="email" placeholder="Email" class="input-login" value="cashier@lav7.com">
+            <input type="password" id="pass" placeholder="Password" class="input-login">
+            <button onclick="login()" class="btn-login" id="loginBtn">دخول</button>
+            <p id="login-msg" style="color: red; margin-top: 10px; font-size: 12px;"></p>
+        </div>
+    </div>
+
+    <div id="app" style="display: none; height: 100%;">
+        <header>
+            <div class="logo">LAV7</div>
+            <div style="display: flex; gap: 10px;">
+                <button onclick="location.reload()" style="background: #222; color: #fff; border: 1px solid #444; padding: 5px 10px;">🔄 تحديث</button>
+                <button onclick="logout()" class="btn-logout">خروج</button>
+            </div>
+        </header>
+
+        <div id="main-layout">
+            <div id="products-area">
+                <div class="categories" id="cats-container"></div>
+                <div class="products-grid" id="grid-container"></div>
+            </div>
+
+            <div id="cart-area">
+                <div class="cart-items" id="cart-items"></div>
+                <div class="cart-footer">
+                    <div class="total-row">
+                        <span>المجموع</span>
+                        <span id="total-price" style="color: #D4AF37;">0</span>
+                    </div>
+                    <button onclick="checkout()" class="btn-pay" id="pay-btn">دفع وطباعة</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="receipt"></div>
+
+    <script>
+        // 1. إعدادات فايربيس (نفس إعداداتك)
+        const firebaseConfig = {
+            apiKey: "AIzaSyClvbxtKpOmEErBreXlbFPnR6gU-HlMiOk",
+            authDomain: "lav7-eb8c0.firebaseapp.com",
+            projectId: "lav7-eb8c0",
+            storageBucket: "lav7-eb8c0.firebasestorage.app",
+            messagingSenderId: "846692637026",
+            appId: "1:846692637026:web:35d7c1bb571e0e46a3b43b"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        // 2. المتغيرات (State)
+        let products = [];
+        let cart = [];
+        let currentCat = 'All';
+
+        // 3. الدوال الأساسية
+        auth.onAuthStateChanged(user => {
+            if(user) {
+                document.getElementById('login-screen').style.display = 'none';
+                document.getElementById('app').style.display = 'block';
+                loadData();
+            } else {
+                document.getElementById('login-screen').style.display = 'flex';
+                document.getElementById('app').style.display = 'none';
+            }
+        });
+
+        function login() {
+            const e = document.getElementById('email').value;
+            const p = document.getElementById('pass').value;
+            const btn = document.getElementById('loginBtn');
+            btn.innerText = 'جاري الاتصال...';
+            
+            auth.signInWithEmailAndPassword(e, p).catch(err => {
+                document.getElementById('login-msg').innerText = "خطأ في الدخول";
+                btn.innerText = 'دخول';
+            });
+        }
+
+        function logout() { auth.signOut(); }
+
+        // تحميل البيانات (مرة واحدة فقط - بدون Realtime لتخفيف الحمل)
+        async function loadData() {
+            try {
+                // جلب المنتجات
+                const snap = await db.collection('products').get();
+                products = snap.docs.map(d => ({id: d.id, ...d.data()}));
+                
+                // إذا لم توجد منتجات، استخدم المنيو الاحتياطي
+                if(products.length === 0) {
+                    products = window.sampleProducts || []; 
+                }
+
+                renderCats();
+                renderProducts();
+            } catch(e) {
+                alert("خطأ في تحميل البيانات");
+            }
+        }
+
+        // رسم الأقسام
+        function renderCats() {
+            const cats = ['All', ...new Set(products.map(p => p.categoryAr || 'عام'))];
+            const container = document.getElementById('cats-container');
+            container.innerHTML = cats.map(c => 
+                `<button class="cat-btn ${c === currentCat ? 'active' : ''}" onclick="setCat('${c}')">${c}</button>`
+            ).join('');
+        }
+
+        function setCat(c) {
+            currentCat = c;
+            renderCats();
+            renderProducts();
+        }
+
+        // رسم المنتجات
+        function renderProducts() {
+            const container = document.getElementById('grid-container');
+            const filtered = currentCat === 'All' ? products : products.filter(p => (p.categoryAr || 'عام') === currentCat);
+            
+            container.innerHTML = filtered.map(p => `
+                <div class="product-card" onclick="addToCart('${p.id}')">
+                    <div class="p-name">${p.nameAr || p.nameEn}</div>
+                    <div class="p-price">${p.price}</div>
+                </div>
+            `).join('');
+        }
+
+        // السلة
+        function addToCart(id) {
+            const p = products.find(x => x.id === id);
+            const exist = cart.find(x => x.id === id);
+            if(exist) exist.qty++;
+            else cart.push({...p, qty: 1});
+            renderCart();
+        }
+
+        function updateQty(id, delta) {
+            const item = cart.find(x => x.id === id);
+            if(!item) return;
+            item.qty += delta;
+            if(item.qty <= 0) cart = cart.filter(x => x.id !== id);
+            renderCart();
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items');
+            let total = 0;
+            
+            container.innerHTML = cart.map(item => {
+                total += item.price * item.qty;
+                return `
+                <div class="cart-row">
+                    <div style="font-size:12px;">
+                        <div>${item.nameAr || item.nameEn}</div>
+                        <div style="color:#888;">${item.price} x ${item.qty}</div>
+                    </div>
+                    <div class="qty-ctrl">
+                        <button class="btn-qty" onclick="updateQty('${item.id}', -1)">-</button>
+                        <span>${item.qty}</span>
+                        <button class="btn-qty" onclick="updateQty('${item.id}', 1)">+</button>
+                    </div>
+                </div>`;
+            }).join('');
+            
+            document.getElementById('total-price').innerText = total;
+            document.getElementById('pay-btn').disabled = cart.length === 0;
+        }
+
+        // الدفع والطباعة
+        async function checkout() {
+            const btn = document.getElementById('pay-btn');
+            btn.disabled = true;
+            btn.innerText = 'جاري الحفظ...';
+
+            try {
+                const total = cart.reduce((a, b) => a + (b.price * b.qty), 0);
+                
+                // حفظ في فايربيس
+                await db.collection('sales').add({
+                    items: cart,
+                    total: total,
+                    timestamp: Date.now(),
+                    cashier: auth.currentUser.email
+                });
+
+                // طباعة
+                printReceipt(cart, total);
+
+                // تنظيف
+                cart = [];
+                renderCart();
+                btn.innerText = 'دفع وطباعة';
+                btn.disabled = true;
+
+            } catch(e) {
+                alert("خطأ في الاتصال، حاول مرة أخرى");
+                btn.disabled = false;
+                btn.innerText = 'دفع وطباعة';
+            }
+        }
+
+        function printReceipt(items, total) {
+            const r = document.getElementById('receipt');
+            const date = new Date().toLocaleString('en-GB');
+            
+            r.innerHTML = `
+                <div class="rec-center" style="font-size:16px; font-weight:bold;">LAV7 CAFE</div>
+                <div class="rec-center">Sharjah, UAE</div>
+                <div class="rec-line"></div>
+                <div class="rec-row"><span>Date:</span> <span>${date}</span></div>
+                <div class="rec-line"></div>
+                ${items.map(i => `
+                    <div class="rec-row">
+                        <span>${i.nameEn || i.nameAr} x${i.qty}</span>
+                        <span>${i.price * i.qty}</span>
+                    </div>
+                `).join('')}
+                <div class="rec-line"></div>
+                <div class="rec-row" style="font-size:14px; font-weight:bold;">
+                    <span>TOTAL</span>
+                    <span>AED ${total}</span>
+                </div>
+                <div class="rec-line"></div>
+                <div class="rec-center">Thank You</div>
+            `;
+            window.print();
+        }
+
+        // المنيو الاحتياطي (نفس الي في الملف السابق)
+        const uid = () => Math.random().toString(36).substr(2, 9);
+        window.sampleProducts = [
+            { id: uid(), categoryAr: 'مشروبات ساخنة', nameAr: 'إسبانيش لاتيه', nameEn: 'Spanish Latte', price: 25 },
+            { id: uid(), categoryAr: 'مشروبات ساخنة', nameAr: 'كورتادو', nameEn: 'Cortado', price: 19 },
+            { id: uid(), categoryAr: 'مشروبات ساخنة', nameAr: 'أمريكانو', nameEn: 'Americano', price: 14 },
+            { id: uid(), categoryAr: 'مشروبات ساخنة', nameAr: 'كابتشينو', nameEn: 'Cappuccino', price: 23 },
+            { id: uid(), categoryAr: 'مشروبات باردة', nameAr: 'إسبانيش بارد', nameEn: 'Iced Spanish', price: 26 },
+            { id: uid(), categoryAr: 'مشروبات باردة', nameAr: 'آيس أمريكانو', nameEn: 'Iced Americano', price: 15 },
+            { id: uid(), categoryAr: 'V60', nameAr: 'V60', nameEn: 'V60', price: 30 },
+            { id: uid(), categoryAr: 'حلويات', nameAr: 'بان كيك', nameEn: 'Pancake', price: 15 },
+            { id: uid(), categoryAr: 'مخبوزات', nameAr: 'كرواسون جبن', nameEn: 'Cheese Croissant', price: 14 }
+        ];
+    </script>
+</body>
+</html>
